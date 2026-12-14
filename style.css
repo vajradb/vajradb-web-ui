@@ -34,8 +34,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 /* Header */
 #top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em 1em; padding: 0.6em 1.25em; background: var(--bg); border-bottom: 1px solid var(--border); }
 .brand { display: flex; align-items: center; gap: 0.6em; min-width: 0; }
-.mark rect { fill: #1f6feb; stroke: none; }
-.mark path { stroke: #fff; stroke-width: 2.6; }
+.mark { flex: none; }
 h1 { font-size: 1.1em; margin: 0; letter-spacing: -0.01em; }
 .server { font-family: var(--mono); font-size: 0.85em; color: var(--muted); padding: 0.15em 0.55em; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #status { flex: 1; margin: 0; color: var(--muted); min-width: 8em; }
