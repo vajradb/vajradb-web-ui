@@ -1,4 +1,4 @@
-# Contributing to vajradb-web (the web page)
+# Contributing to vajradb-web-ui (the browser UI)
 
 Report problems and propose changes in [vajradb/vajradb](https://github.com/vajradb/vajradb/issues); link the issue from your pull request.
 
