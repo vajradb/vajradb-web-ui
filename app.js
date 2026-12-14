@@ -90,6 +90,19 @@ function askToken(why) {
   $("token").focus();
 }
 
+$("server").textContent = location.host;
+const tokenState = () => ($("token-state").textContent = token ? "Token set" : "Token");
+tokenState();
+
+// Ctrl+K (or Cmd+K) goes to the tag search, as in most apps.
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    $("search").focus();
+    $("search").select();
+  }
+});
+
 $("token-button").onclick = () => {
   $("token-form").hidden = !$("token-form").hidden;
   if (!$("token-form").hidden) $("token").focus();
@@ -100,11 +113,13 @@ $("token-form").onsubmit = (e) => {
   sessionStorage.setItem(TOKEN_KEY, token);
   $("token").value = "";
   $("token-form").hidden = true;
+  tokenState();
   start();
 };
 $("token-forget").onclick = () => {
   token = "";
   sessionStorage.removeItem(TOKEN_KEY);
+  tokenState();
   say("Token forgotten.");
 };
 
@@ -196,9 +211,10 @@ async function loadTree(ul, path) {
   for (const p of b.paths) {
     const li = el("li");
     const btn = el("button", last(p.path) + " ", "folder");
+    btn.title = p.path;
     btn.type = "button";
     btn.dataset.path = p.path;
-    btn.append(el("span", "(" + p.tags + ")", "count"));
+    btn.append(el("span", String(p.tags), "count"));
     btn.setAttribute("aria-expanded", "false");
     const sub = el("ul");
     sub.hidden = true;
@@ -265,8 +281,14 @@ function selectTag(t, trend = [t]) {
   }
   $("empty").hidden = true;
   $("tag").hidden = false;
-  $("tag-name").textContent = t.tag;
+  const cut = t.tag.lastIndexOf("/");
+  $("tag-path").textContent = cut < 0 ? "" : t.tag.slice(0, cut).split("/").join(" / ") + " /";
+  $("tag-name").textContent = t.tag.slice(cut + 1);
+  $("tag-name").title = t.tag;
   $("tag-description").textContent = t.description || "";
+  $("tag-labels").replaceChildren(...Object.entries(t.labels || {}).map(([k, v]) => el("span", k + ": " + v)));
+  const bound = t.codec === "lossless" ? "" : " · ±" + t.dev + (t.unit ? " " + t.unit : "");
+  $("tag-summary").textContent = t.codec + bound + " · Details";
   const info = $("tag-info");
   info.replaceChildren();
   const row = (k, v) => info.append(el("dt", k), el("dd", v));
@@ -275,7 +297,6 @@ function selectTag(t, trend = [t]) {
   if (t.codec !== "lossless") row("Deviation", String(t.dev) + (t.unit ? " " + t.unit : ""));
   if (t.codec !== "lossless") row("Step", String(t.step));
   row("Max gap", t.max_gap ? t.max_gap + " " + unit : "none");
-  for (const [k, v] of Object.entries(t.labels || {})) row(k, v);
   if (!state.range) state.range = liveRange(86400000);
   show();
 }
@@ -357,19 +378,31 @@ async function loadCurrent() {
     showCurrent(p.v, p.q, times[0]);
   } catch (e) {
     if (!(e instanceof HttpError && e.status === 404)) throw e;
-    out.textContent = "No value yet.";
+    out.replaceChildren(el("span", "No value yet.", "none"));
   }
 }
 
 function showCurrent(v, q, t) {
   const s = severity(q);
-  const unitText = state.tag.unit ? " " + state.tag.unit : "";
-  const value = v === null ? "No value" : String(v) + unitText;
-  $("current").replaceChildren(
-    el("span", value, "value " + s),
-    " ", el("span", qualityText(q), s),
-    " at " + fullTime(t),
-  );
+  const reading = el("div", undefined, "reading");
+  reading.append(el("span", v === null ? "No value" : String(v), "value" + (v === null ? " none" : "")));
+  if (v !== null && state.tag.unit) reading.append(el("span", state.tag.unit, "unit"));
+  const age = el("span", "", "age");
+  age.dataset.ms = msOf(t);
+  const when = el("div", undefined, "when");
+  when.title = fullTime(t);
+  when.append(el("span", qualityText(q), "badge " + s), age);
+  $("current").replaceChildren(reading, when);
+  ages();
+}
+
+// How long ago the current value was read, kept up to date each second.
+function ages() {
+  for (const a of document.querySelectorAll("#current .age")) {
+    const s = Math.max(0, Math.round((Date.now() - Number(a.dataset.ms)) / 1000));
+    a.textContent = s < 60 ? s + " s ago" : s < 3600 ? Math.floor(s / 60) + " min ago"
+      : s < 86400 ? Math.floor(s / 3600) + " h ago" : Math.floor(s / 86400) + " d ago";
+  }
 }
 
 // Shows the range: its inputs, the current value, the trend and the first page of values.
@@ -384,7 +417,16 @@ function show() {
   Promise.all([loadCurrent(), loadTrend(), loadRecorded(true)]).catch(fail);
 }
 
+// The preset matching the range, if it ends now, is shown pressed.
+function showPresets() {
+  for (const b of document.querySelectorAll("#presets button[data-ms]")) {
+    const live = state.range && state.range.live;
+    b.setAttribute("aria-pressed", String(!!live && live === (toUnit(Number(b.dataset.ms)) || 1n)));
+  }
+}
+
 function showInputs() {
+  showPresets();
   if ([$("from"), $("to")].includes(document.activeElement)) return; // being typed in
   $("from").value = inputTime(state.range.from);
   $("to").value = inputTime(state.range.to);
@@ -411,6 +453,20 @@ function setRange(range) {
 for (const b of document.querySelectorAll("#presets button")) {
   b.onclick = () => setRange(liveRange(Number(b.dataset.ms)));
 }
+$("custom").onclick = () => {
+  const form = $("range-form");
+  form.hidden = !form.hidden;
+  $("custom").setAttribute("aria-expanded", String(!form.hidden));
+  if (!form.hidden) $("from").focus();
+};
+$("share").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(location.href);
+    say("Link copied.");
+  } catch {
+    say("Copy the link from the address bar: it names this trend.");
+  }
+};
 $("range-form").onsubmit = (e) => {
   e.preventDefault();
   try {
@@ -481,8 +537,10 @@ function received(data) {
 }
 
 setInterval(() => {
-  if (!state.tag || document.hidden || state.drag) return;
   const on = !!(state.live && state.live.on);
+  $("live").classList.toggle("on", on);
+  ages();
+  if (!state.tag || document.hidden || state.drag) return;
   if (!on) {
     if (Date.now() - since < REFRESH_MS) return;
     since = Date.now();
@@ -552,9 +610,27 @@ async function loadTrend() {
     if (n !== state.loads) return;
     state.series = series;
     draw();
+    loadStats(range).catch(fail);
   } finally {
     if (n === state.loads) state.loading = false;
   }
+}
+
+// The selected tag's statistics over the range, from /stats: minimum, time-weighted average,
+// maximum and the share of the time that is Good.
+async function loadStats(range) {
+  const tag = state.tag.tag;
+  const { value } = await exact("stats?tag=" + enc(tag) + "&start=" + range.from + "&end=" + range.to);
+  if (state.tag.tag !== tag || state.range !== range) return;
+  const s = Array.isArray(value) ? value[0] : value;
+  const n = (v) => (v === null || v === undefined ? "–" : String(+v.toPrecision(6)));
+  const items = [["Min", n(s.min)], ["Avg", n(s.time_average)], ["Max", n(s.max)]];
+  if (s.percent_good !== null) items.push(["Good", +s.percent_good.toFixed(1) + "%"]);
+  $("stats").replaceChildren(...items.map(([k, v]) => {
+    const d = el("div");
+    d.append(el("dt", k), el("dd", v));
+    return d;
+  }));
 }
 
 // Round numbers between lo and hi, about n of them.
@@ -628,6 +704,22 @@ function valueOn(pts, off, hold) {
   return { v: a.v + ((b.v - a.v) * (off - a.t)) / (b.t - a.t), q };
 }
 
+// Diagonal stripes in `c`, for Bad stretches.
+function hatch(g, c) {
+  const tile = document.createElement("canvas");
+  tile.width = tile.height = 8;
+  const t = tile.getContext("2d");
+  t.strokeStyle = c;
+  t.lineWidth = 1.5;
+  t.beginPath();
+  for (const d of [-8, 0, 8]) {
+    t.moveTo(d, 8);
+    t.lineTo(d + 8, 0);
+  }
+  t.stroke();
+  return g.createPattern(tile, "repeat");
+}
+
 function draw() {
   const c = $("chart");
   const W = c.clientWidth, H = c.clientHeight, dpr = window.devicePixelRatio || 1;
@@ -698,10 +790,10 @@ function draw() {
   g.rect(left, top, pw, ph);
   g.clip();
 
-  // Bad stretches: from a Bad point to the next point (or now).
+  // Bad stretches, hatched: from a Bad point to the next point (or now).
   const now = Number(nowUnit() - state.range.from);
-  g.fillStyle = color("--bad");
-  g.globalAlpha = several ? 0.1 : 0.18;
+  g.fillStyle = hatch(g, color("--bad"));
+  g.globalAlpha = several ? 0.5 : 0.8;
   for (const { pts } of state.series) {
     for (let i = 0; i < pts.length; i++) {
       if (!isBad(pts[i].q)) continue;
@@ -711,6 +803,29 @@ function draw() {
     }
   }
   g.globalAlpha = 1;
+
+  // One tag: a fill under its line where it is drawn, fading down.
+  if (!several && state.series.length) {
+    const { tag, pts } = state.series[0];
+    const y = scales[0].y;
+    const hold = tag.codec === "deadband";
+    // Our colours are #rrggbb, so an alpha can be appended.
+    const fade = g.createLinearGradient(0, top, 0, top + ph);
+    fade.addColorStop(0, color("--s0") + "38");
+    fade.addColorStop(1, color("--s0") + "00");
+    g.fillStyle = fade;
+    g.beginPath();
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const a = pts[i], b = pts[i + 1];
+      if (isBad(a.q) || isBad(b.q)) continue;
+      g.moveTo(x(a.t), top + ph);
+      g.lineTo(x(a.t), y(a.v));
+      g.lineTo(x(b.t), y(hold ? a.v : b.v));
+      g.lineTo(x(b.t), top + ph);
+      g.closePath();
+    }
+    g.fill();
+  }
 
   // Lines, as each tag is read: straight between points, or each value held (deadband).
   // A stretch takes the worse quality of its two ends (a held one its first): dashed if

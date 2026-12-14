@@ -8,10 +8,18 @@
 <script src="ui/app.js" defer></script>
 </head>
 <body>
-<header>
-  <h1>VajraDB</h1>
+<header id="top">
+  <div class="brand">
+    <svg class="mark" width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="7"/><path d="M6 9 L13 19 L20 9"/></svg>
+    <h1>VajraDB</h1>
+    <span id="server" class="server"></span>
+  </div>
   <p id="status" role="status"></p>
-  <button id="token-button" type="button">Token</button>
+  <span id="live" class="live" title="New readings arrive as they are written">Live</span>
+  <button id="token-button" type="button" class="ghost">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+    <span id="token-state">Token</span>
+  </button>
 </header>
 
 <form id="token-form" hidden>
@@ -23,48 +31,72 @@
 
 <div id="layout">
   <nav id="side" aria-label="Tags">
-    <input id="search" type="search" placeholder="Search tags" aria-label="Search tags">
+    <div class="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input id="search" type="search" placeholder="Search tags" aria-label="Search tags" aria-keyshortcuts="Control+K">
+      <kbd>Ctrl K</kbd>
+    </div>
     <ul id="results" class="tags" hidden></ul>
     <ul id="tree" class="tags"></ul>
   </nav>
 
   <main>
     <p id="empty">Choose a tag on the left, or search for one.</p>
-    <section id="tag" hidden>
-      <h2 id="tag-name"></h2>
-      <p id="tag-description"></p>
-      <p id="current"></p>
-      <dl id="tag-info"></dl>
-
-      <div id="range">
-        <div id="presets">
-          <button type="button" data-ms="3600000">1 h</button>
-          <button type="button" data-ms="28800000">8 h</button>
-          <button type="button" data-ms="86400000">24 h</button>
-          <button type="button" data-ms="604800000">7 d</button>
-          <button type="button" data-ms="2592000000">30 d</button>
+    <div id="tag" hidden>
+      <section class="card head">
+        <div class="ident">
+          <div id="tag-path" class="path"></div>
+          <h2 id="tag-name"></h2>
+          <p id="tag-description"></p>
+          <div id="tag-labels" class="chips"></div>
+          <details id="tag-details">
+            <summary id="tag-summary"></summary>
+            <dl id="tag-info"></dl>
+          </details>
         </div>
-        <form id="range-form">
+        <div id="current"></div>
+      </section>
+
+      <section class="card trend">
+        <div id="range">
+          <div id="presets" role="group" aria-label="Range">
+            <button type="button" data-ms="3600000">1 h</button>
+            <button type="button" data-ms="28800000">8 h</button>
+            <button type="button" data-ms="86400000">24 h</button>
+            <button type="button" data-ms="604800000">7 d</button>
+            <button type="button" data-ms="2592000000">30 d</button>
+            <button type="button" id="custom" aria-expanded="false">Custom</button>
+          </div>
+          <dl id="stats"></dl>
+          <div class="tools">
+            <button id="back" type="button" class="icon" disabled title="Back to the range before" aria-label="Back to the range before"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+            <button id="share" type="button" class="icon" title="Copy a link to this trend" aria-label="Copy a link to this trend"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></button>
+            <button id="csv" type="button" class="icon" title="Download CSV" aria-label="Download CSV"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg></button>
+          </div>
+        </div>
+        <form id="range-form" hidden>
           <label>From <input id="from" type="text" size="29" spellcheck="false" autocomplete="off" required></label>
           <label>To <input id="to" type="text" size="29" spellcheck="false" autocomplete="off" required></label>
           <button type="submit">Show</button>
-          <button id="back" type="button" disabled>Back</button>
-          <button id="csv" type="button">Download CSV</button>
         </form>
-      </div>
 
-      <div id="legend" hidden></div>
-      <canvas id="chart" aria-label="Trend of the tags over the range"></canvas>
-      <p id="readout" aria-live="polite"></p>
-      <p class="note">Point at (or tap) the trend for the values there; drag across it to zoom in. <b>+</b> beside a tag adds it to the trend, each tag scaled to its own values; choose a tag in the legend for its axis. From and To are local times, <code>YYYY-MM-DD HH:MM:SS</code>, with a fraction of the second to the server's unit. Red bands are Bad quality, dashed lines Uncertain. Times are in this browser's time zone.</p>
+        <div id="legend" hidden></div>
+        <canvas id="chart" aria-label="Trend of the tags over the range"></canvas>
+        <p id="readout" aria-live="polite"></p>
+        <p class="note">Point at (or tap) the trend for the values there; drag across it to zoom in. <b>+</b> beside a tag adds it to the trend, each tag scaled to its own values; choose a tag in the legend for its axis. Custom takes local times, <code>YYYY-MM-DD HH:MM:SS</code>, with a fraction of the second to the server's unit. Hatched bands are Bad quality, dashed lines Uncertain. Times are in this browser's time zone.</p>
+      </section>
 
-      <h3>Recorded values</h3>
-      <table id="recorded">
-        <thead><tr><th>Time</th><th id="t-head">t</th><th>Value</th><th>Quality</th></tr></thead>
-        <tbody></tbody>
-      </table>
-      <button id="more" type="button" hidden>More</button>
-    </section>
+      <section class="card values">
+        <h3>Recorded values</h3>
+        <div class="scroll">
+          <table id="recorded">
+            <thead><tr><th>Time</th><th id="t-head" class="num">t</th><th class="num">Value</th><th>Quality</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <button id="more" type="button" hidden>More</button>
+      </section>
+    </div>
   </main>
 </div>
 </body>
