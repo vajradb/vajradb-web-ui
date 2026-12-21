@@ -6,22 +6,22 @@
   --bad: #c62828; --bad-soft: rgba(198, 40, 40, 0.07); --grid: #eceff3;
   --s0: var(--line); --s1: #8250df; --s2: #1a7f37; --s3: #bf3989; --s4: #0e7490; --s5: #9a6700;
   --mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
-  color-scheme: light dark;
+  color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --ground: #0f1216; --bg: #171b21; --fg: #e3e6e9; --muted: #9aa4ae; --border: #2a3038; --hover: #1f252d;
-    --chip: #232a33; --shadow: none;
-    --line: #58a6ff; --good: #3fb950; --good-soft: rgba(63, 185, 80, 0.16);
-    --uncertain: #f0a33a; --uncertain-soft: rgba(240, 163, 58, 0.14);
-    --bad: #f47067; --bad-soft: rgba(244, 112, 103, 0.12); --grid: #232a32;
-    --s1: #b392f0; --s2: #56d364; --s3: #f778ba; --s4: #39c5cf; --s5: #e3b341;
-  }
+/* The theme chosen in the header, or the system's (set on the root before the first paint). */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ground: #0f1216; --bg: #171b21; --fg: #e3e6e9; --muted: #9aa4ae; --border: #2a3038; --hover: #1f252d;
+  --chip: #232a33; --shadow: none;
+  --line: #58a6ff; --good: #3fb950; --good-soft: rgba(63, 185, 80, 0.16);
+  --uncertain: #f0a33a; --uncertain-soft: rgba(240, 163, 58, 0.14);
+  --bad: #f47067; --bad-soft: rgba(244, 112, 103, 0.12); --grid: #232a32;
+  --s1: #b392f0; --s2: #56d364; --s3: #f778ba; --s4: #39c5cf; --s5: #e3b341;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; font: 14px/1.45 Inter, system-ui, sans-serif; background: var(--ground); color: var(--fg); }
-button, input { font: inherit; color: inherit; }
+button, input, select { font: inherit; color: inherit; }
 button { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 0.3em 0.8em; cursor: pointer; }
 button:hover:not(:disabled) { background: var(--hover); }
 button:disabled { opacity: 0.45; cursor: default; }
@@ -45,6 +45,8 @@ h1 { font-size: 1.1em; margin: 0; letter-spacing: -0.01em; }
 .live:not(.on) { visibility: hidden; }
 button.ghost { display: inline-flex; align-items: center; gap: 0.45em; background: none; font-size: 0.93em; }
 button.ghost svg, button.icon svg { width: 16px; height: 16px; }
+#theme { background: none; border: 1px solid var(--border); border-radius: 8px; padding: 0.25em 0.4em; font-size: 0.93em; cursor: pointer; }
+#theme:focus-visible { outline: 2px solid var(--line); outline-offset: 1px; }
 #token-form { padding: 0.75em 1.25em; background: var(--bg); border-bottom: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: 0.5em; align-items: center; }
 #token-form p { width: 100%; margin: 0; color: var(--muted); font-size: 0.9em; }
 

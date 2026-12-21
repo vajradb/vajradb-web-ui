@@ -1013,6 +1013,29 @@ chart.onpointerup = chart.onpointercancel = (e) => {
   setRange({ from: a, to: b, live: null });
 };
 
+// The theme: System (the default) follows the system's setting, also when it changes while the
+// page is open; the choice is kept in this browser. index.html applies it before the first paint.
+const THEME_KEY = "vajradb-theme";
+const systemDark = matchMedia("(prefers-color-scheme: dark)");
+function applyTheme() {
+  const choice = $("theme").value;
+  const dark = choice === "dark" || (choice === "system" && systemDark.matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  if (state.tag) draw();
+}
+try {
+  $("theme").value = localStorage.getItem(THEME_KEY) || "system";
+} catch {}
+if (!$("theme").value) $("theme").value = "system";
+$("theme").onchange = () => {
+  try {
+    localStorage.setItem(THEME_KEY, $("theme").value);
+  } catch {}
+  applyTheme();
+};
+systemDark.addEventListener("change", applyTheme);
+applyTheme();
+
 let resizeTimer;
 window.onresize = () => {
   clearTimeout(resizeTimer);

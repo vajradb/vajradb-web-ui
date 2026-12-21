@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VajraDB</title>
+<script>try { const t = localStorage.getItem("vajradb-theme"); document.documentElement.dataset.theme = t === "light" || t === "dark" ? t : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"; } catch {}</script>
 <link rel="stylesheet" href="ui/style.css">
 <script src="ui/app.js" defer></script>
 </head>
@@ -16,6 +17,11 @@
   </div>
   <p id="status" role="status"></p>
   <span id="live" class="live" title="New readings arrive as they are written">Live</span>
+  <select id="theme" aria-label="Theme" title="Theme">
+    <option value="system">System</option>
+    <option value="light">Light</option>
+    <option value="dark">Dark</option>
+  </select>
   <button id="token-button" type="button" class="ghost">
     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
     <span id="token-state">Token</span>
