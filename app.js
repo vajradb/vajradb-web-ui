@@ -287,15 +287,16 @@ function selectTag(t, trend = [t]) {
   $("tag-name").title = t.tag;
   $("tag-description").textContent = t.description || "";
   $("tag-labels").replaceChildren(...Object.entries(t.labels || {}).map(([k, v]) => el("span", k + ": " + v)));
-  const bound = t.codec === "lossless" ? "" : " · ±" + t.dev + (t.unit ? " " + t.unit : "");
+  const bound = t.codec === "lossless" || named(t) ? "" : " · ±" + t.dev + (t.unit ? " " + t.unit : "");
   $("tag-summary").textContent = t.codec + bound + " · Details";
   const info = $("tag-info");
   info.replaceChildren();
   const row = (k, v) => info.append(el("dt", k), el("dd", v));
   if (t.unit) row("Unit", t.unit);
   row("Codec", t.codec);
-  if (t.codec !== "lossless") row("Deviation", String(t.dev) + (t.unit ? " " + t.unit : ""));
-  if (t.codec !== "lossless") row("Step", String(t.step));
+  if (t.states) row("States", t.states);
+  if (t.codec !== "lossless" && !named(t)) row("Deviation", String(t.dev) + (t.unit ? " " + t.unit : ""));
+  if (t.codec !== "lossless" && !named(t)) row("Step", String(t.step));
   row("Max gap", t.max_gap ? t.max_gap + " " + unit : "none");
   if (!state.range) state.range = liveRange(86400000);
   show();
@@ -564,6 +565,11 @@ setInterval(() => {
 
 const MARGIN = { left: 64, right: 12, top: 10, bottom: 24 };
 
+// Whether a tag's values are names (a state tag's states, a string tag's text), drawn as
+// bands rather than a line, and held until the next.
+const named = (t) => t.codec === "state" || t.codec === "string";
+const held = (t) => t.codec === "deadband" || named(t);
+
 // The value in force at `t` as a point at `t`, or null if there is none. /interpolated gives
 // it between two stored points; after the last one, with `current`, the current value is in
 // force if it is no later than `t`.
@@ -592,7 +598,7 @@ async function loadSeries(t, range, width) {
   const [plot, first, last] = await Promise.all([
     exact("plot?" + q + "&intervals=" + width + "&bad=null"),
     valueAt(t.tag, range.from, true),
-    edge > range.from ? valueAt(t.tag, edge, t.codec === "deadband") : null,
+    edge > range.from ? valueAt(t.tag, edge, held(t)) : null,
   ]);
   const pts = plot.value.map((p, i) => ({ t: plot.times[i], v: p.v, q: p.q }));
   if (first && (!pts.length || pts[0].t > range.from)) pts.unshift(first);
@@ -620,6 +626,11 @@ async function loadTrend() {
 // maximum and the share of the time that is Good.
 async function loadStats(range) {
   const tag = state.tag.tag;
+  if (named(state.tag)) {
+    // States and text have no averages.
+    $("stats").replaceChildren();
+    return;
+  }
   const { value } = await exact("stats?tag=" + enc(tag) + "&start=" + range.from + "&end=" + range.to);
   if (state.tag.tag !== tag || state.range !== range) return;
   const s = Array.isArray(value) ? value[0] : value;
@@ -704,6 +715,14 @@ function valueOn(pts, off, hold) {
   return { v: a.v + ((b.v - a.v) * (off - a.t)) / (b.t - a.t), q };
 }
 
+// A colour of its own for each state or text: a hue from the text, so a state keeps its colour
+// across tags and reloads.
+function bandColor(v) {
+  let h = 0;
+  for (const ch of String(v)) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return "hsl(" + (h % 360) + " 60% 55%)";
+}
+
 // Diagonal stripes in `c`, for Bad stretches.
 function hatch(g, c) {
   const tile = document.createElement("canvas");
@@ -733,9 +752,16 @@ function draw() {
   const several = state.series.length > 1;
   const H0 = H - MARGIN.top - MARGIN.bottom;
 
+  // State and string tags beside other tags take a strip at the bottom, a lane each, which
+  // the others' values stay above; alone, they take the whole height.
+  const lanes = state.series.filter(({ tag }) => named(tag)).length;
+  const mixed = lanes > 0 && lanes < state.series.length;
+  const laneH = mixed ? Math.min(28, H0 / (lanes + 1)) : H0 / Math.max(lanes, 1);
+  const H1 = mixed ? H0 - lanes * laneH : H0;
+
   // Each series scaled to its own values; the axis is the one chosen in the legend.
-  const scales = state.series.map(({ pts }) => {
-    const values = pts.filter((p) => p.v !== null).map((p) => p.v);
+  const scales = state.series.map(({ tag, pts }) => {
+    const values = named(tag) ? [] : pts.filter((p) => p.v !== null).map((p) => p.v);
     let lo = values.length ? Math.min(...values) : 0;
     let hi = values.length ? Math.max(...values) : 1;
     if (lo === hi) {
@@ -746,13 +772,15 @@ function draw() {
     const pad = (hi - lo) * 0.05;
     lo -= pad;
     hi += pad;
-    return { lo, hi, y: (v) => MARGIN.top + ((hi - v) / (hi - lo)) * H0 };
+    return { lo, hi, y: (v) => MARGIN.top + ((hi - v) / (hi - lo)) * H1 };
   });
 
   // The value axis' labels, and a left margin wide enough for them.
   g.font = "12px system-ui, sans-serif";
-  const a = Math.max(0, state.series.findIndex((s) => s.tag.tag === state.axis));
-  const labels = scales.length ? ticks(scales[a].lo, scales[a].hi, Math.max(2, H0 / 50)) : [];
+  let a = state.series.findIndex((s) => s.tag.tag === state.axis && !named(s.tag));
+  if (a < 0) a = state.series.findIndex((s) => !named(s.tag));
+  const labels = a >= 0 ? ticks(scales[a].lo, scales[a].hi, Math.max(2, H1 / 50)) : [];
+  a = Math.max(0, a);
   MARGIN.left = Math.max(64, ...labels.map((v) => g.measureText(String(v)).width + 12));
   const { left, right, top, bottom } = MARGIN;
   const pw = W - left - right, ph = H - top - bottom;
@@ -761,7 +789,7 @@ function draw() {
   // Grid and labels.
   g.strokeStyle = color("--grid");
   g.lineWidth = 1;
-  if (scales.length) {
+  if (labels.length) {
     const { y } = scales[a];
     g.fillStyle = color(several ? "--s" + a : "--muted");
     g.textAlign = "right";
@@ -804,11 +832,38 @@ function draw() {
   }
   g.globalAlpha = 1;
 
+  // State and string tags as bands: a span per value, coloured by the value, in a lane of
+  // their own, its text where it fits.
+  let lane = 0;
+  g.font = "11px system-ui, sans-serif";
+  g.textAlign = "left";
+  g.textBaseline = "middle";
+  for (const { tag, pts } of state.series) {
+    if (!named(tag)) continue;
+    const y0 = top + ph - (lane + 1) * laneH;
+    lane++;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      if (isBad(p.q) || p.v === null) continue;
+      const end = i + 1 < pts.length ? pts[i + 1].t : Math.min(span, now);
+      const x0 = x(p.t), w = Math.max(x(end) - x0, 1);
+      g.fillStyle = bandColor(p.v);
+      g.globalAlpha = severity(p.q) === "good" ? 0.55 : 0.3;
+      g.fillRect(x0, y0 + 1, w, laneH - 2);
+      g.globalAlpha = 1;
+      const label = String(p.v);
+      if (g.measureText(label).width + 8 < w) {
+        g.fillStyle = color("--fg");
+        g.fillText(label, x0 + 4, y0 + laneH / 2);
+      }
+    }
+  }
+
   // One tag: a fill under its line where it is drawn, fading down.
-  if (!several && state.series.length) {
+  if (!several && state.series.length && !named(state.series[0].tag)) {
     const { tag, pts } = state.series[0];
     const y = scales[0].y;
-    const hold = tag.codec === "deadband";
+    const hold = held(tag);
     // Our colours are #rrggbb, so an alpha can be appended.
     const fade = g.createLinearGradient(0, top, 0, top + ph);
     fade.addColorStop(0, color("--s0") + "38");
@@ -831,8 +886,9 @@ function draw() {
   // A stretch takes the worse quality of its two ends (a held one its first): dashed if
   // Uncertain, none if Bad.
   state.series.forEach(({ tag, pts }, s) => {
+    if (named(tag)) return;
     const y = scales[s].y;
-    const hold = tag.codec === "deadband";
+    const hold = held(tag);
     g.strokeStyle = g.fillStyle = color("--s" + s);
     g.lineWidth = 1.5;
     for (const kind of ["good", "uncertain"]) {
@@ -892,16 +948,17 @@ function draw() {
     g.stroke();
     readout.append(el("span", fullTime(state.range.from + BigInt(off)), "time"));
     state.series.forEach(({ tag: t, pts }, s) => {
-      const at = valueOn(pts, off, t.codec === "deadband");
+      const at = valueOn(pts, off, held(t));
       const item = el("span", undefined, "key");
       if (several) item.append(el("i", undefined, "s" + s), t.tag + ": ");
       if (!at) {
         item.append("no value");
       } else {
         const sev = severity(at.q);
-        const value = at.v === null ? "no value" : +at.v.toPrecision(12) + (t.unit ? " " + t.unit : "");
+        const shown = named(t) ? String(at.v) : +at.v.toPrecision(12) + (t.unit ? " " + t.unit : "");
+        const value = at.v === null ? "no value" : shown;
         item.append(el("span", value, "value " + sev), " ", el("span", qualityText(at.q), sev));
-        if (at.v !== null) {
+        if (at.v !== null && !named(t)) {
           g.fillStyle = color("--s" + s);
           g.beginPath();
           g.arc(x(off), scales[s].y(at.v), 3.5, 0, 2 * Math.PI);
@@ -1009,6 +1066,12 @@ $("more").onclick = () => loadRecorded(false).catch(fail);
 
 // The selected tag's whole range as CSV, as `vajradb-cli export` writes it (so
 // `vajradb-cli import` reads it back): tag, t in the directory's unit, value, quality.
+// A value as a CSV field: a number as it is, text quoted where it must be.
+function csvValue(v) {
+  if (typeof v !== "string") return String(v);
+  return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+}
+
 $("csv").onclick = async () => {
   const tag = state.tag.tag;
   const quoted = /[",\r\n]/.test(tag) ? '"' + tag.replace(/"/g, '""') + '"' : tag;
@@ -1019,7 +1082,7 @@ $("csv").onclick = async () => {
     while (start !== null) {
       say("Downloading… " + (lines.length - 1) + " values");
       const page = await recordedPage(start, 100000, "stored");
-      for (const p of page.points) lines.push(quoted + "," + p.t + "," + p.v + "," + p.q + "\n");
+      for (const p of page.points) lines.push(quoted + "," + p.t + "," + csvValue(p.v) + "," + p.q + "\n");
       start = page.next;
     }
     const a = el("a");
