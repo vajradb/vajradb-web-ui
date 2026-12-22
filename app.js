@@ -1,5 +1,6 @@
 // The VajraDB web page: browses the tag tree, shows a tag, its trend and its recorded values,
-// through the HTTP API only (docs/user/web.md). No framework and no build step.
+// and, for a token that may write, saves readings entered by hand, through the HTTP API only
+// (docs/user/web.md). No framework and no build step.
 "use strict";
 
 const $ = (id) => document.getElementById(id);
@@ -51,10 +52,17 @@ class HttpError extends Error {
   }
 }
 
-// GETs `path` (relative to the page) with the token, if there is one. A 401 asks for a token.
-async function api(path, signal) {
+// GETs `path` (relative to the page) with the token, if there is one, or POSTs `body` (JSON
+// text) to it. A 401 asks for a token; any other refusal throws the server's message.
+async function api(path, signal, body) {
   const headers = token ? { Authorization: "Bearer " + token } : {};
-  const r = await fetch(path, { headers, signal });
+  const init = { headers, signal };
+  if (body !== undefined) {
+    init.method = "POST";
+    init.body = body;
+    headers["Content-Type"] = "application/json";
+  }
+  const r = await fetch(path, init);
   if (r.status === 401) {
     askToken(token ? "The server does not accept this token." : "This server needs a token.");
     throw new HttpError(401, "a token is needed");
@@ -118,6 +126,8 @@ $("token-form").onsubmit = (e) => {
 };
 $("token-forget").onclick = () => {
   token = "";
+  writes = null;
+  offerEntry();
   sessionStorage.removeItem(TOKEN_KEY);
   tokenState();
   say("Token forgotten.");
@@ -298,6 +308,7 @@ function selectTag(t, trend = [t]) {
   if (t.codec !== "lossless" && !named(t)) row("Deviation", String(t.dev) + (t.unit ? " " + t.unit : ""));
   if (t.codec !== "lossless" && !named(t)) row("Step", String(t.step));
   row("Max gap", t.max_gap ? t.max_gap + " " + unit : "none");
+  offerEntry();
   if (!state.range) state.range = liveRange(86400000);
   show();
 }
@@ -1154,6 +1165,108 @@ async function openLinked() {
 // A link pasted into the address bar of an open page.
 window.onhashchange = () => openLinked().catch(fail);
 
+// --- Readings entered by hand -----------------------------------------------------------------
+
+// The tags the token may write: those starting with this prefix ("" for every tag), or none
+// (null) for a read token or a read-only server. `GET /server` says, for the token asking.
+let writes = null;
+const mayWrite = (t) => writes !== null && t.tag.startsWith(writes);
+
+function offerEntry() {
+  $("enter").hidden = !(state.tag && mayWrite(state.tag));
+}
+
+const QUALITIES = [["Good", 0], ["Uncertain", 0x40000000], ["Bad", 0x80000000]];
+let stateSets = null; // `GET /states`, read when a state tag is first entered
+
+// A row for one reading of `t`: its value (a number, a state of its set or a string), its
+// time and its quality.
+async function addEntry(t) {
+  let value;
+  if (t.codec === "state") {
+    stateSets = stateSets || api("states").then((r) => r.json());
+    const set = (await stateSets).find((s) => s.set === t.states);
+    value = el("select");
+    value.append(el("option", "", undefined));
+    for (const name of Object.keys(set ? set.states : {})) value.append(el("option", name));
+  } else {
+    value = el("input");
+    if (t.codec === "string") value.type = "text";
+    else {
+      value.type = "number";
+      value.step = "any";
+    }
+  }
+  value.required = true;
+  value.className = "value";
+  const time = el("input", undefined, "time");
+  time.placeholder = "now";
+  time.size = 22;
+  time.spellcheck = false;
+  const quality = el("select", undefined, "quality");
+  for (const [name, q] of QUALITIES) {
+    const o = el("option", name);
+    o.value = q;
+    quality.append(o);
+  }
+  quality.onchange = () => (value.required = !isBad(Number(quality.value)));
+  const remove = el("button", "×");
+  remove.type = "button";
+  remove.title = "Take this row off";
+  remove.setAttribute("aria-label", remove.title);
+  const li = el("li");
+  li.tag = t;
+  remove.onclick = () => {
+    li.remove();
+    $("entry").hidden = !$("entries").children.length;
+  };
+  const label = (text, input) => {
+    const l = el("label", text);
+    l.append(input);
+    return l;
+  };
+  li.append(el("span", t.tag, "name"), label("Value", value), label("Time", time), label("Quality", quality), remove);
+  if (t.unit) value.after(el("span", t.unit, "unit"));
+  $("entries").append(li);
+  $("entry").hidden = false;
+  value.focus();
+}
+
+$("enter").onclick = () => addEntry(state.tag).catch(fail);
+$("entry-clear").onclick = () => {
+  $("entries").replaceChildren();
+  $("entry").hidden = true;
+};
+
+// Saves every row in one `POST /points`, as any client writes: the server takes all of them
+// or none, and its refusal is shown as it gives it. Each time is written out exact, since a
+// JavaScript number cannot hold every time in nanoseconds.
+$("entry").onsubmit = async (e) => {
+  e.preventDefault();
+  const rows = [...$("entries").children];
+  try {
+    const now = nowUnit();
+    const body = rows.map((li) => {
+      const t = li.querySelector(".time").value.trim();
+      const q = Number(li.querySelector(".quality").value);
+      const input = li.querySelector(".value").value;
+      let v = li.tag.codec === "state" || li.tag.codec === "string" ? input : Number(input);
+      if (input === "" && li.tag.codec !== "string" && isBad(q)) v = li.tag.codec === "state" ? "" : 0;
+      return '{"t":' + (t ? parseTime(t) : now) + "," + JSON.stringify({ tag: li.tag.tag, v, q }).slice(1);
+    });
+    await api("points", undefined, "[" + body.join(",") + "]");
+    $("entry-clear").onclick();
+    const tags = rows.map((li) => li.tag.tag);
+    if (state.tag && state.trend.some((t) => tags.includes(t.tag))) {
+      if (state.range.live) state.range = liveRange(msOf(state.range.live));
+      show();
+    }
+    say("Saved " + rows.length + (rows.length === 1 ? " reading." : " readings."));
+  } catch (err) {
+    fail(err);
+  }
+};
+
 // --- Start ----------------------------------------------------------------------------------
 
 async function start() {
@@ -1162,6 +1275,10 @@ async function start() {
     // Any GET /tags carries the unit; this one asks for a single tag.
     const r = await api("tags?limit=1");
     unit = r.headers.get("vajradb-time-unit") || "ms";
+    // What the token may write; an older server that does not say is offered no entry.
+    const s = await api("server").then((r) => r.json()).catch(() => ({}));
+    writes = s.role && s.role !== "read" && !s.read_only ? s.prefix || "" : null;
+    offerEntry();
     await loadTree($("tree"), "");
     if ($("search").value.trim()) await search();
     if (state.tag) show();

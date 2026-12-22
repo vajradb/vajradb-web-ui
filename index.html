@@ -32,7 +32,7 @@
   <label>API token <input id="token" type="password" autocomplete="off" spellcheck="false"></label>
   <button type="submit">Use</button>
   <button id="token-forget" type="button">Forget</button>
-  <p>A <code>read</code> token is enough. It is kept in this browser tab only, until the tab closes.</p>
+  <p>A <code>read</code> token is enough to look; a <code>write</code> token also enters readings. It is kept in this browser tab only, until the tab closes.</p>
 </form>
 
 <div id="layout">
@@ -47,6 +47,15 @@
   </nav>
 
   <main>
+    <form id="entry" class="card" hidden>
+      <h3>Readings to save</h3>
+      <ol id="entries"></ol>
+      <div class="actions">
+        <button type="submit">Save</button>
+        <button id="entry-clear" type="button">Clear</button>
+      </div>
+      <p class="note">Each row is saved as entered, all of them or none. A time is local, <code>YYYY-MM-DD HH:MM:SS</code>; left empty, it is the time of saving. A Bad reading needs no value.</p>
+    </form>
     <p id="empty">Choose a tag on the left, or search for one.</p>
     <div id="tag" hidden>
       <section class="card head">
@@ -59,6 +68,7 @@
             <summary id="tag-summary"></summary>
             <dl id="tag-info"></dl>
           </details>
+          <button id="enter" type="button" hidden>Enter a reading</button>
         </div>
         <div id="current"></div>
       </section>
