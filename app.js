@@ -1172,6 +1172,22 @@ window.onhashchange = () => openLinked().catch(fail);
 let writes = null;
 const mayWrite = (t) => writes !== null && t.tag.startsWith(writes);
 
+// A warning when the server's license is near its tag limit (90%), expiring, expired or not
+// usable; nothing otherwise, or from an older server that does not say.
+function showLicense(l) {
+  if (!l) return;
+  const n = (x) => Number(x).toLocaleString();
+  const said = {
+    expiring: `The server's license expires after ${l.expires}.`,
+    expired: `The server's license expired after ${l.expires}.`,
+    invalid: `The server's license file could not be used: it runs as the free edition, ${n(l.tags)} tags.`,
+  }[l.state];
+  const full = l.in_use >= 0.9 * l.tags ? `${n(l.in_use)} of the ${n(l.tags)} tags its license allows are defined.` : "";
+  const text = [said, full].filter(Boolean).join(" ");
+  $("license").textContent = text;
+  $("license").hidden = !text;
+}
+
 function offerEntry() {
   $("enter").hidden = !(state.tag && mayWrite(state.tag));
 }
@@ -1278,6 +1294,7 @@ async function start() {
     // What the token may write; an older server that does not say is offered no entry.
     const s = await api("server").then((r) => r.json()).catch(() => ({}));
     writes = s.role && s.role !== "read" && !s.read_only ? s.prefix || "" : null;
+    showLicense(s.license);
     offerEntry();
     await loadTree($("tree"), "");
     if ($("search").value.trim()) await search();
