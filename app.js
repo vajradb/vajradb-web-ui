@@ -1238,7 +1238,7 @@ $("entry-clear").onclick = () => {
   $("entry").hidden = true;
 };
 
-// Saves every row in one `POST /points`, as any client writes: the server takes all of them
+// Saves every row in one `POST /readings`, as any client writes: the server takes all of them
 // or none, and its refusal is shown as it gives it. Each time is written out exact, since a
 // JavaScript number cannot hold every time in nanoseconds.
 $("entry").onsubmit = async (e) => {
@@ -1254,7 +1254,7 @@ $("entry").onsubmit = async (e) => {
       if (input === "" && li.tag.codec !== "string" && isBad(q)) v = li.tag.codec === "state" ? "" : 0;
       return '{"t":' + (t ? parseTime(t) : now) + "," + JSON.stringify({ tag: li.tag.tag, v, q }).slice(1);
     });
-    await api("points", undefined, "[" + body.join(",") + "]");
+    await api("readings", undefined, "[" + body.join(",") + "]");
     $("entry-clear").onclick();
     const tags = rows.map((li) => li.tag.tag);
     if (state.tag && state.trend.some((t) => tags.includes(t.tag))) {
