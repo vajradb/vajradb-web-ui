@@ -1172,14 +1172,19 @@ window.onhashchange = () => openLinked().catch(fail);
 let writes = null;
 const mayWrite = (t) => writes !== null && t.tag.startsWith(writes);
 
-// A warning when the server's license is near its tag limit (90%), expiring, expired or not
-// usable; nothing otherwise, or from an older server that does not say.
+// What the server's license allows, on pointing at the server's name; and a warning when it is
+// near its tag limit (90%), expiring, expired, not for this release or not usable. Nothing
+// from an older server that does not say.
 function showLicense(l) {
   if (!l) return;
   const n = (x) => Number(x).toLocaleString();
+  const released = l.released ? ` (${l.released})` : "";
+  $("server").title = `Licensed to ${l.licensee} (${l.edition}): ${n(l.tags)} tags. ` + (!l.updates ? "It covers every release."
+    : `It covers releases built until ${l.updates}, ${l.covered ? "this one included" : "not this one"}${released}.`);
   const said = {
     expiring: `The server's license expires after ${l.expires}.`,
     expired: `The server's license expired after ${l.expires}.`,
+    uncovered: `The server's license covers releases built until ${l.updates}, not this one${released}: it runs as the free edition, ${n(l.tags)} tags.`,
     invalid: `The server's license file could not be used: it runs as the free edition, ${n(l.tags)} tags.`,
   }[l.state];
   const full = l.in_use >= 0.9 * l.tags ? `${n(l.in_use)} of the ${n(l.tags)} tags its license allows are defined.` : "";
