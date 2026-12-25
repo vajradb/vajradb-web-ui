@@ -1,5 +1,5 @@
 // The VajraDB web page: browses the tag tree, shows a tag, its trend and its recorded values,
-// and, for a token that may write, saves readings entered by hand, through the HTTP API only
+// and, for a token that may write, saves readings entered by hand and notes on the trend, through the HTTP API only
 // (docs/user/web.md). No framework and no build step.
 "use strict";
 
@@ -38,7 +38,7 @@ const perSecond = () => (1000n * UNITS[unit][0]) / UNITS[unit][1];
 // unit; `live`, its length, when it ends now and moves on) and the ranges before it, where the
 // next page of recorded values starts, the drag and the time under the cursor.
 const state = {
-  tag: null, trend: [], series: [], range: null, back: [], next: null, drag: null, hover: null,
+  tag: null, trend: [], series: [], notes: [], range: null, back: [], next: null, drag: null, hover: null,
   shown: 0, loads: 0, loading: false, axis: null, dirty: false, live: null,
 };
 const MAX_TREND = 6;
@@ -53,10 +53,11 @@ class HttpError extends Error {
 }
 
 // GETs `path` (relative to the page) with the token, if there is one, or POSTs `body` (JSON
-// text) to it. A 401 asks for a token; any other refusal throws the server's message.
-async function api(path, signal, body) {
+// text) to it, or sends it another `method`. A 401 asks for a token; any other refusal throws the server's message.
+async function api(path, signal, body, method) {
   const headers = token ? { Authorization: "Bearer " + token } : {};
   const init = { headers, signal };
+  if (method) init.method = method;
   if (body !== undefined) {
     init.method = "POST";
     init.body = body;
@@ -127,7 +128,11 @@ $("token-form").onsubmit = (e) => {
 $("token-forget").onclick = () => {
   token = "";
   writes = null;
+  noteOn = [];
+  deletes = false;
+  myName = null;
   offerEntry();
+  showNotes();
   sessionStorage.removeItem(TOKEN_KEY);
   tokenState();
   say("Token forgotten.");
@@ -291,6 +296,7 @@ function selectTag(t, trend = [t]) {
   }
   $("empty").hidden = true;
   $("tag").hidden = false;
+  $("note-form").hidden = true;
   const cut = t.tag.lastIndexOf("/");
   $("tag-path").textContent = cut < 0 ? "" : t.tag.slice(0, cut).split("/").join(" / ") + " /";
   $("tag-name").textContent = t.tag.slice(cut + 1);
@@ -623,10 +629,15 @@ async function loadTrend() {
   const width = Math.max(1, Math.round($("chart").clientWidth - MARGIN.left - MARGIN.right));
   state.loading = true;
   try {
-    const series = await Promise.all(state.trend.map((t) => loadSeries(t, range, width)));
+    const [series, notes] = await Promise.all([
+      Promise.all(state.trend.map((t) => loadSeries(t, range, width))),
+      loadNotes(state.trend, range),
+    ]);
     if (n !== state.loads) return;
     state.series = series;
+    state.notes = notes;
     draw();
+    showNotes();
     loadStats(range).catch(fail);
   } finally {
     if (n === state.loads) state.loading = false;
@@ -843,6 +854,26 @@ function draw() {
   }
   g.globalAlpha = 1;
 
+  // Notes: a shaded stretch, or a line with a flag at an instant.
+  g.fillStyle = g.strokeStyle = color("--note");
+  for (const n of state.notes) {
+    const x0 = x(n.from);
+    if (n.instant) {
+      g.fillRect(Math.round(x0) - 0.5, top, 1, ph);
+      g.beginPath();
+      g.moveTo(x0, top);
+      g.lineTo(x0 + 9, top + 4.5);
+      g.lineTo(x0, top + 9);
+      g.fill();
+      continue;
+    }
+    const w = Math.max(x(Math.min(n.to, span)) - x0, 2);
+    g.globalAlpha = 0.13;
+    g.fillRect(x0, top, w, ph);
+    g.globalAlpha = 1;
+    g.fillRect(x0, top, w, 3);
+  }
+
   // State and string tags as bands: a span per value, coloured by the value, in a lane of
   // their own, its text where it fits.
   let lane = 0;
@@ -978,6 +1009,13 @@ function draw() {
       }
       readout.append(item);
     });
+    // The notes there: those lasting then, and those at an instant within a few pixels.
+    for (const n of state.notes) {
+      const near = n.instant ? 6 : 1;
+      if (x(n.from) - near <= state.hover && state.hover <= x(n.to) + near) {
+        readout.append(el("span", n.text, "note-text"));
+      }
+    }
   }
   g.restore();
 }
@@ -1171,6 +1209,10 @@ window.onhashchange = () => openLinked().catch(fail);
 // (null) for a read token or a read-only server. `GET /server` says, for the token asking.
 let writes = null;
 const mayWrite = (t) => writes !== null && t.tag.startsWith(writes);
+let noteOn = []; // more prefixes, under which it may write notes only
+const mayNote = (t) => mayWrite(t) || (writes !== null && noteOn.some((p) => t.tag.startsWith(p)));
+let deletes = false; // whether it may delete every note: an admin token
+let myName = null; // the token's name, the author of the notes it wrote and so may delete
 
 // What the server's license allows, on pointing at the server's name; and a warning when it is
 // near its tag limit (90%), expiring, expired, not for this release or not usable. Nothing
@@ -1195,6 +1237,7 @@ function showLicense(l) {
 
 function offerEntry() {
   $("enter").hidden = !(state.tag && mayWrite(state.tag));
+  $("note-add").hidden = !(state.tag && mayNote(state.tag));
 }
 
 const QUALITIES = [["Good", 0], ["Uncertain", 0x40000000], ["Bad", 0x80000000]];
@@ -1288,6 +1331,147 @@ $("entry").onsubmit = async (e) => {
   }
 };
 
+// --- Notes on the trend -----------------------------------------------------------------------
+
+// The notes (events of type `note`) on any of `trend`'s tags over `range`, the last first, their
+// times counted from its start as a series' are: `to` is the end of the trend for one still open.
+// None from an older server, which has no events.
+const MAX_NOTES = 1000;
+async function loadNotes(trend, range) {
+  const found = new Map();
+  try {
+    await Promise.all(trend.map(async (t) => {
+      const q = "type=note&tag=" + enc(t.tag) + "&from=" + range.from + "&to=" + range.to;
+      const text = await (await api("events?" + q + "&limit=" + MAX_NOTES)).text();
+      // Times as text, exact: a JavaScript number cannot hold every one in nanoseconds.
+      const exactly = text.replace(/"(start|end)":(-?\d+)/g, '"$1":"$2"');
+      for (const e of JSON.parse(exactly).events) found.set(e.id, e);
+    }));
+  } catch (e) {
+    if (!(e instanceof HttpError && e.status === 404)) fail(e);
+  }
+  await Promise.all([...found.values()].map(async (e) => (e.mine = await wrote(e))));
+  const off = (t) => Number(BigInt(t) - range.from);
+  return [...found.values()].map((e) => ({
+    id: e.id, start: e.start, end: e.end, instant: e.start === e.end, version: e.version,
+    author: e.author, mine: e.mine, tags: e.tags, text: String((e.properties || {}).text ?? ""),
+    from: off(e.start), to: e.end === null ? Number(range.to - range.from) : off(e.end),
+  })).sort((a, b) => b.from - a.from || b.id - a.id);
+}
+
+// Whether the token wrote note `e`. Whoever edited it last is its author now, so an edited one's
+// first version tells; asked for only where the answer decides whether to offer Delete.
+async function wrote(e) {
+  if (deletes || !myName || !e.tags.every(mayNote)) return false;
+  if (e.version === 1) return e.author === myName;
+  try {
+    const { versions } = await (await api("events/" + e.id + "?versions=true")).json();
+    return versions[0].author === myName && versions.every((v) => v.type === "note");
+  } catch {
+    return false; // purged meanwhile, say: not offered
+  }
+}
+
+// The notes in the range, listed under the trend: with Edit where the token may write notes on
+// every tag the note is on, and there Delete for an admin one or the one that wrote it.
+function showNotes() {
+  const list = $("notes");
+  list.hidden = !state.notes.length;
+  list.replaceChildren(...state.notes.map((n) => {
+    const li = el("li");
+    const until = n.instant ? "" : " – " + (n.end === null ? "still open" : fullTime(n.end));
+    li.append(el("span", fullTime(n.start) + until, "when"));
+    const by = [n.author, n.version > 1 ? "edited" : ""].filter(Boolean).join(", ");
+    if (by) li.append(el("span", by, "by"));
+    if (state.trend.length > 1 || n.tags.length > 1) {
+      li.append(el("span", n.tags.map((t) => t.tag).join(", "), "by"));
+    }
+    const button = (text, act) => {
+      const b = el("button", text);
+      b.type = "button";
+      b.onclick = act;
+      li.append(b);
+    };
+    if (n.tags.every(mayNote)) {
+      button("Edit", () => openNote(n));
+      if (deletes || n.mine) button("Delete", () => deleteNote(n));
+    }
+    li.append(el("span", n.text, "text"));
+    return li;
+  }));
+}
+
+let editing = null; // the note in the form, null for a new one
+
+// Opens the form on note `n`, or on a new one: over the range shown if it is a fixed one (so a
+// stretch dragged across is what the note is about), else at this moment.
+function openNote(n) {
+  editing = n || null;
+  const { from, to, live } = state.range;
+  $("note-start").value = inputTime(n ? n.start : live ? nowUnit() : from);
+  const end = n ? (n.instant ? null : n.end) : live ? null : to;
+  $("note-end").value = end === null ? "" : inputTime(end);
+  $("note-text").value = n ? n.text : "";
+  $("note-tags").replaceChildren(...(n ? [] : state.trend.filter(mayNote)).map((t) => {
+    const box = el("input");
+    box.type = "checkbox";
+    box.value = t.tag;
+    box.checked = t.tag === state.tag.tag;
+    const label = el("label");
+    label.append(box, " " + t.tag);
+    return label;
+  }));
+  $("note-form").hidden = false;
+  $("note-text").focus();
+}
+
+$("note-add").onclick = () => openNote(null);
+$("note-cancel").onclick = () => ($("note-form").hidden = true);
+
+// Shows the trend again after a change to its notes, a range that ends now moved on to it.
+async function notesChanged(said) {
+  if (state.range.live) state.range = liveRange(msOf(state.range.live));
+  showInputs();
+  await loadTrend();
+  say(said);
+}
+
+// Saves the form in one `POST /events`: a new note, or a new version of the one edited, which
+// keeps what is not in the form. Without To it is at an instant, but one still open stays open.
+$("note-form").onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    const start = parseTime($("note-start").value);
+    const to = $("note-end").value.trim();
+    const open = editing && editing.end === null;
+    const end = to ? parseTime(to) : open ? null : start;
+    const rest = { properties: { text: $("note-text").value } };
+    if (editing) rest.id = editing.id;
+    else {
+      rest.type = "note";
+      rest.tags = [...$("note-tags").querySelectorAll("input:checked")].map((b) => b.value);
+      if (!rest.tags.length) throw new Error("Choose at least one tag for the note.");
+    }
+    const body = '[{"start":' + start + ',"end":' + end + "," + JSON.stringify(rest).slice(1) + "]";
+    await api("events", undefined, body);
+    $("note-form").hidden = true;
+    await notesChanged("Note saved.");
+  } catch (err) {
+    fail(err);
+  }
+};
+
+async function deleteNote(n) {
+  if (!confirm("Delete this note?\n\n" + n.text)) return;
+  try {
+    await api("events/" + n.id, undefined, undefined, "DELETE");
+    if (editing === n) $("note-form").hidden = true;
+    await notesChanged("Note deleted.");
+  } catch (err) {
+    fail(err);
+  }
+}
+
 // --- Start ----------------------------------------------------------------------------------
 
 async function start() {
@@ -1299,6 +1483,9 @@ async function start() {
     // What the token may write; an older server that does not say is offered no entry.
     const s = await api("server").then((r) => r.json()).catch(() => ({}));
     writes = s.role && s.role !== "read" && !s.read_only ? s.prefix || "" : null;
+    noteOn = s.note_prefixes || [];
+    deletes = writes !== null && s.role === "admin";
+    myName = s.token_name || null;
     showLicense(s.license);
     offerEntry();
     await loadTree($("tree"), "");

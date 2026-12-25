@@ -33,7 +33,7 @@
   <label>API token <input id="token" type="password" autocomplete="off" spellcheck="false"></label>
   <button type="submit">Use</button>
   <button id="token-forget" type="button">Forget</button>
-  <p>A <code>read</code> token is enough to look; a <code>write</code> token also enters readings. It is kept in this browser tab only, until the tab closes.</p>
+  <p>A <code>read</code> token is enough to look; a <code>write</code> token also enters readings and notes. It is kept in this browser tab only, until the tab closes.</p>
 </form>
 
 <div id="layout">
@@ -86,6 +86,7 @@
           </div>
           <dl id="stats"></dl>
           <div class="tools">
+            <button id="note-add" type="button" class="icon" hidden title="Add a note" aria-label="Add a note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v11l-5 5H5z"/><path d="M14 20v-5h5"/></svg></button>
             <button id="back" type="button" class="icon" disabled title="Back to the range before" aria-label="Back to the range before"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
             <button id="share" type="button" class="icon" title="Copy a link to this trend" aria-label="Copy a link to this trend"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></button>
             <button id="csv" type="button" class="icon" title="Download CSV" aria-label="Download CSV"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg></button>
@@ -97,10 +98,20 @@
           <button type="submit">Show</button>
         </form>
 
+        <form id="note-form" hidden>
+          <label>From <input id="note-start" type="text" size="29" spellcheck="false" autocomplete="off" required></label>
+          <label>To <input id="note-end" type="text" size="29" spellcheck="false" autocomplete="off" placeholder="the same moment"></label>
+          <div id="note-tags"></div>
+          <textarea id="note-text" rows="3" required aria-label="Note" placeholder="What happened"></textarea>
+          <button type="submit">Save note</button>
+          <button id="note-cancel" type="button">Cancel</button>
+        </form>
+
         <div id="legend" hidden></div>
         <canvas id="chart" aria-label="Trend of the tags over the range"></canvas>
         <p id="readout" aria-live="polite"></p>
-        <p class="note">Point at (or tap) the trend for the values there; drag across it to zoom in. <b>+</b> beside a tag adds it to the trend, each tag scaled to its own values; choose a tag in the legend for its axis. Custom takes local times, <code>YYYY-MM-DD HH:MM:SS</code>, with a fraction of the second to the server's unit. Hatched bands are Bad quality, dashed lines Uncertain. Times are in this browser's time zone.</p>
+        <ul id="notes" aria-label="Notes in the range" hidden></ul>
+        <p class="note">Point at (or tap) the trend for the values there; drag across it to zoom in. <b>+</b> beside a tag adds it to the trend, each tag scaled to its own values; choose a tag in the legend for its axis. Custom takes local times, <code>YYYY-MM-DD HH:MM:SS</code>, with a fraction of the second to the server's unit. Hatched bands are Bad quality, dashed lines Uncertain; a flag or a shaded stretch is a note. Times are in this browser's time zone.</p>
       </section>
 
       <section class="card values">

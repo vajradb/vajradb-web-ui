@@ -4,6 +4,7 @@
   --line: #1f6feb; --good: #1a7f37; --good-soft: rgba(26, 127, 55, 0.1);
   --uncertain: #9a5b00; --uncertain-soft: rgba(154, 91, 0, 0.1);
   --bad: #c62828; --bad-soft: rgba(198, 40, 40, 0.07); --grid: #eceff3;
+  --note: #c98a00;
   --s0: var(--line); --s1: #8250df; --s2: #1a7f37; --s3: #bf3989; --s4: #0e7490; --s5: #9a6700;
   --mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
   color-scheme: light;
@@ -16,6 +17,7 @@
   --line: #58a6ff; --good: #3fb950; --good-soft: rgba(63, 185, 80, 0.16);
   --uncertain: #f0a33a; --uncertain-soft: rgba(240, 163, 58, 0.14);
   --bad: #f47067; --bad-soft: rgba(244, 112, 103, 0.12); --grid: #232a32;
+  --note: #e3b341;
   --s1: #b392f0; --s2: #56d364; --s3: #f778ba; --s4: #39c5cf; --s5: #e3b341;
 }
 * { box-sizing: border-box; }
@@ -127,6 +129,18 @@ button.icon { display: grid; place-items: center; width: 34px; height: 34px; pad
 .key button.name[aria-pressed="true"] { font-weight: 600; text-decoration: underline; }
 .s0 { background: var(--s0); } .s1 { background: var(--s1); } .s2 { background: var(--s2); }
 .s3 { background: var(--s3); } .s4 { background: var(--s4); } .s5 { background: var(--s5); }
+
+/* Notes on the trend */
+#note-form { display: flex; flex-wrap: wrap; gap: 0.5em 1em; align-items: center; padding: 0.7em 1.25em; border-bottom: 1px solid var(--border); background: var(--ground); }
+#note-form textarea { flex: 1 1 100%; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 0.35em 0.6em; resize: vertical; }
+#note-form textarea:focus-visible { outline: 2px solid var(--line); outline-offset: 1px; }
+#note-tags { display: flex; flex-wrap: wrap; gap: 0.25em 1em; font-family: var(--mono); font-size: 0.9em; overflow-wrap: anywhere; }
+#readout .note-text { flex-basis: 100%; border-left: 3px solid var(--note); padding-left: 0.6em; white-space: pre-wrap; overflow-wrap: anywhere; }
+#notes { list-style: none; margin: 0; padding: 0 1.25em 0.6em; font-size: 0.9em; max-height: 16em; overflow: auto; }
+#notes li { display: flex; flex-wrap: wrap; gap: 0.1em 0.8em; align-items: baseline; padding: 0.4em 0 0.4em 0.7em; border-left: 3px solid var(--note); margin-bottom: 0.4em; }
+#notes .text { flex: 1 1 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
+#notes .when, #notes .by { color: var(--muted); }
+#notes button { border: 0; background: none; color: var(--muted); padding: 0 0.3em; text-decoration: underline; }
 
 /* Readings entered by hand */
 #entry { margin-bottom: 1em; }
