@@ -1178,7 +1178,9 @@ async function openLinked() {
   const p = new URLSearchParams(hash.includes("=") ? hash : "tag=" + hash);
   const trend = [];
   for (const name of p.getAll("tag").slice(0, MAX_TREND)) {
-    const found = await (await api("tags?limit=10000&search=" + enc(name))).json();
+    // In its folder only: a name with spaces is searched by its words, which many tags may have.
+    const folder = name.slice(0, name.lastIndexOf("/") + 1);
+    const found = await (await api("tags?limit=10000&search=" + enc(name) + "&path=" + enc(folder))).json();
     const t = found.tags.find((t) => t.tag === name);
     if (t) trend.push(t);
     else say("No tag " + name, true);
