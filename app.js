@@ -1345,7 +1345,13 @@ async function loadNotes(trend, range) {
       const text = await (await api("events?" + q + "&limit=" + MAX_NOTES)).text();
       // Times as text, exact: a JavaScript number cannot hold every one in nanoseconds.
       const exactly = text.replace(/"(start|end)":(-?\d+)/g, '"$1":"$2"');
-      for (const e of JSON.parse(exactly).events) found.set(e.id, e);
+      for (const e of JSON.parse(exactly).events) {
+        // A path it is on, every tag under it, is shown and checked as a tag is.
+        // Of very many tags the server says only how many.
+        const many = e.tag_count ? [e.tag_count + " tags"] : [];
+        e.tags = e.tags.concat(many.concat(e.prefixes || []).map((p) => ({ tag: p })));
+        found.set(e.id, e);
+      }
     }));
   } catch (e) {
     if (!(e instanceof HttpError && e.status === 404)) fail(e);
@@ -1373,7 +1379,7 @@ async function wrote(e) {
 }
 
 // The notes in the range, listed under the trend: with Edit where the token may write notes on
-// every tag the note is on, and there Delete for an admin one or the one that wrote it.
+// every tag and path the note is on, and there Delete for an admin one or the one that wrote it.
 function showNotes() {
   const list = $("notes");
   list.hidden = !state.notes.length;
